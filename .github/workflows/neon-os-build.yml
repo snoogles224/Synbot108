@@ -1,0 +1,127 @@
+name: NEON OS Mint ISO build
+on:
+  workflow_dispatch:
+    inputs:
+      export_iso:
+        description: Export ISO artifact only after storage and redistribution approval
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - name: Prepare disposable runner
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/share/swift
+          sudo apt-get clean
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xorriso squashfs-tools gnupg curl
+          df -h .
+      - name: Verify Mint and original NEON package
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://mirrors.edge.kernel.org/linuxmint/stable/22.3
+          iso=linuxmint-22.3-cinnamon-64bit.iso
+          for f in "$iso" sha256sum.txt sha256sum.txt.gpg; do curl -fL --retry 3 --connect-timeout 30 "$base/$f" -o "$f"; done
+          key=27DEB15644C6B3CF3BD7D291300F846BA25BAE09
+          gpg --batch --keyserver hkps://keyserver.ubuntu.com --recv-keys "$key"
+          gpg --batch --status-fd 1 --verify sha256sum.txt.gpg sha256sum.txt > signature.txt
+          awk -v k="$key" '$2=="VALIDSIG" && ($3==k || $NF==k){ok=1} END{exit !ok}' signature.txt
+          grep -E ' [*]?linuxmint-22[.]3-cinnamon-64bit[.]iso$' sha256sum.txt > mint.sha256
+          test "$(wc -l &lt; mint.sha256)" -eq 1
+          sha256sum -c mint.sha256
+          base64 -d &gt; neon-os-desktop.deb &lt;&lt;'NEON_DEB'
+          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
+          NEON_DEB
+          echo '8144edad84ee69b57033ec38164d9176f2e6828df03f61802a2175a987661960  neon-os-desktop.deb' | sha256sum -c -
+      - name: Remaster ISO
+        shell: bash
+        run: |
+          set -euo pipefail
+          iso=linuxmint-22.3-cinnamon-64bit.iso
+          test "$(df -PB1 . | awk 'END{print $4}')" -ge 26843545600
+          mkdir -p work/casper output
+          xorriso -abort_on FAILURE -indev "$iso" -report_el_torito plain -report_system_area plain > base-boot.txt 2>&1
+          xorriso -abort_on FAILURE -osirrox on -indev "$iso" -extract /casper work/casper -extract /md5sum.txt work/md5sum.txt
+          c=work/casper
+          test "$(find "$c" -maxdepth 1 -name '*.squashfs' | wc -l)" -eq 1
+          test -f "$c/filesystem.squashfs"
+          test -f "$c/filesystem.manifest"
+          test -f "$c/filesystem.size"
+          sudo unsquashfs -d work/root "$c/filesystem.squashfs"
+          sudo install -m 0644 neon-os-desktop.deb work/root/tmp/neon-os-desktop.deb
+          sudo chroot work/root dpkg -i /tmp/neon-os-desktop.deb
+          sudo rm work/root/tmp/neon-os-desktop.deb
+          printf "[org.cinnamon.desktop.background]\npicture-uri='file:///usr/share/neon-os/wallpaper.svg'\n" | sudo tee work/root/usr/share/glib-2.0/schemas/99_neon_os.gschema.override >/dev/null
+          sudo chroot work/root glib-compile-schemas --strict /usr/share/glib-2.0/schemas
+          sudo chroot work/root dpkg-query -W -f='\${Status}\n' neon-os-desktop | grep -Fx 'install ok installed'
+          chmod u+w work "$c" "$c/filesystem.manifest" "$c/filesystem.size" work/md5sum.txt
+          sudo du -sx --block-size=1 work/root | awk '{print $1}' > "$c/filesystem.size"
+          comp=$(unsquashfs -s "$c/filesystem.squashfs" | awk '$1=="Compression"{print $2;exit}')
+          test -n "$comp"
+          sudo mksquashfs work/root work/new.squashfs -noappend -comp "$comp" -processors 2
+          sudo chown "$(id -u):$(id -g)" work/new.squashfs
+          mv -f work/new.squashfs "$c/filesystem.squashfs"
+          sudo rm -rf work/root
+          changed=(casper/filesystem.squashfs casper/filesystem.size casper/filesystem.manifest)
+          for f in filesystem.manifest filesystem.manifest-desktop; do
+            if test -f "$c/$f"; then
+              chmod u+w "$c/$f"
+              printf 'neon-os-desktop 1.0.0\n' >> "$c/$f"
+              if test "$f" != filesystem.manifest; then changed+=("casper/$f"); fi
+            fi
+          done
+          python3 - "${changed[@]}" &lt;&lt;'PY'
+          import hashlib, pathlib, re, sys
+          root=pathlib.Path('work')
+          manifest=root/'md5sum.txt'
+          changed=set(sys.argv[1:])
+          seen=set()
+          lines=[]
+          for line in manifest.read_text().splitlines():
+              m=re.fullmatch(r'([0-9a-fA-F]{32})( [ *])(.+)',line)
+              if not m:
+                  raise SystemExit('Invalid upstream checksum line')
+              rel=m[3].removeprefix('./')
+              if rel in changed:
+                  with (root/rel).open('rb') as f:
+                      line=hashlib.file_digest(f,'md5').hexdigest()+m[2]+m[3]
+                  seen.add(rel)
+              lines.append(line)
+          for rel in sorted(changed-seen):
+              with (root/rel).open('rb') as f:
+                  lines.append(hashlib.file_digest(f,'md5').hexdigest()+'  ./'+rel)
+          manifest.write_text('\n'.join(lines)+'\n')
+          PY
+          args=()
+          for f in "${changed[@]}" md5sum.txt; do args+=(-map "work/$f" "/$f"); done
+          out=output/NEON-OS-1.0-Mint-Edition-amd64.iso
+          xorriso -abort_on FAILURE -indev "$iso" -outdev "$out" -overwrite on "${args[@]}" -boot_image any replay
+          xorriso -abort_on FAILURE -indev "$out" -report_el_torito plain -report_system_area plain > output/boot-report.txt 2>&1
+          for p in BIOS UEFI; do
+            grep -E "El Torito boot img *:.* $p " base-boot.txt
+            grep -E "El Torito boot img *:.* $p " output/boot-report.txt
+          done
+          xorriso -abort_on FAILURE -osirrox on -indev "$out" -extract /casper/filesystem.manifest work/check-manifest
+          cmp work/check-manifest "$c/filesystem.manifest"
+          cd output
+          sha256sum NEON-OS-1.0-Mint-Edition-amd64.iso &gt; NEON-OS-1.0-Mint-Edition-amd64.iso.sha256
+          sha256sum -c NEON-OS-1.0-Mint-Edition-amd64.iso.sha256
+          cat NEON-OS-1.0-Mint-Edition-amd64.iso.sha256 &gt;&gt; "$GITHUB_STEP_SUMMARY"
+          echo 'Boot metadata checked; runtime BIOS/UEFI and installer testing pending.' &gt;&gt; "$GITHUB_STEP_SUMMARY"
+      - name: Export ISO only when explicitly enabled
+        if: inputs.export_iso == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEON-OS-1.0-Mint-Edition-amd64
+          path: output/*
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
